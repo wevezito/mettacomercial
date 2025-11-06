@@ -1,7 +1,37 @@
 "use client";
 
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip } from 'recharts';
+import dynamic from 'next/dynamic';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+// Importação dinâmica do Recharts para evitar problemas de SSR
+const AreaChart = dynamic(
+  () => import('recharts').then((mod) => mod.AreaChart),
+  { ssr: false }
+);
+const Area = dynamic(
+  () => import('recharts').then((mod) => mod.Area),
+  { ssr: false }
+);
+const XAxis = dynamic(
+  () => import('recharts').then((mod) => mod.XAxis),
+  { ssr: false }
+);
+const YAxis = dynamic(
+  () => import('recharts').then((mod) => mod.YAxis),
+  { ssr: false }
+);
+const CartesianGrid = dynamic(
+  () => import('recharts').then((mod) => mod.CartesianGrid),
+  { ssr: false }
+);
+const ResponsiveContainer = dynamic(
+  () => import('recharts').then((mod) => mod.ResponsiveContainer),
+  { ssr: false }
+);
+const Tooltip = dynamic(
+  () => import('recharts').then((mod) => mod.Tooltip),
+  { ssr: false }
+);
 
 interface DailySalesData {
   date: string;
@@ -58,7 +88,7 @@ export function DailySalesChart({ data, loading }: DailySalesChartProps) {
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-white">
             <div className="w-1 h-6 bg-primary rounded"></div>
-            Vendas Diárias
+            Recebimentos Diários
           </CardTitle>
         </CardHeader>
         <CardContent>
@@ -77,16 +107,16 @@ export function DailySalesChart({ data, loading }: DailySalesChartProps) {
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-white">
             <div className="w-1 h-6 bg-primary rounded"></div>
-            Vendas Diárias
+            Recebimentos Diários
           </CardTitle>
         </CardHeader>
         <CardContent>
           <div className="h-64 flex flex-col items-center justify-center space-y-2">
             <div className="text-muted-foreground text-center">
-              Nenhuma venda encontrada no Asaas para este período
+              Nenhum recebimento encontrado para este período
             </div>
             <div className="text-sm text-gray-500 text-center">
-              Os dados serão exibidos automaticamente quando houver pagamentos no Asaas
+              Os dados serão exibidos automaticamente quando houver recebimentos cadastrados
             </div>
           </div>
         </CardContent>
@@ -99,13 +129,13 @@ export function DailySalesChart({ data, loading }: DailySalesChartProps) {
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-white">
           <div className="w-1 h-6 bg-primary rounded"></div>
-          Vendas Diárias
+          Recebimentos Diários
         </CardTitle>
       </CardHeader>
-      <CardContent>
-        <div className="h-64">
+      <CardContent className="p-4 sm:p-6">
+        <div className="h-64 sm:h-80 w-full min-w-[300px]">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+            <AreaChart data={data} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
               <defs>
                 <linearGradient id="salesGradient" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="#0056e7" stopOpacity={0.8}/>
@@ -115,17 +145,21 @@ export function DailySalesChart({ data, loading }: DailySalesChartProps) {
               <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
               <XAxis 
                 dataKey="date" 
-                tick={{ fill: '#9CA3AF', fontSize: 12 }}
+                tick={{ fill: '#9CA3AF', fontSize: 10 }}
                 tickFormatter={formatDate}
                 axisLine={{ stroke: '#4B5563' }}
                 tickLine={{ stroke: '#4B5563' }}
                 interval="preserveStartEnd"
+                angle={-45}
+                textAnchor="end"
+                height={60}
               />
               <YAxis 
-                tick={{ fill: '#9CA3AF', fontSize: 12 }}
+                tick={{ fill: '#9CA3AF', fontSize: 10 }}
                 tickFormatter={(value) => `R$ ${(value / 1000).toFixed(0)}k`}
                 axisLine={{ stroke: '#4B5563' }}
                 tickLine={{ stroke: '#4B5563' }}
+                width={50}
               />
               <Tooltip 
                 content={<CustomTooltip />}
@@ -138,8 +172,8 @@ export function DailySalesChart({ data, loading }: DailySalesChartProps) {
                 stroke="#0056e7" 
                 strokeWidth={2}
                 fill="url(#salesGradient)"
-                dot={{ fill: '#0056e7', strokeWidth: 2, r: 4 }}
-                activeDot={{ r: 6, stroke: '#0056e7', strokeWidth: 2, fill: '#1f2937' }}
+                dot={{ fill: '#0056e7', strokeWidth: 2, r: 3 }}
+                activeDot={{ r: 5, stroke: '#0056e7', strokeWidth: 2, fill: '#1f2937' }}
               />
             </AreaChart>
           </ResponsiveContainer>

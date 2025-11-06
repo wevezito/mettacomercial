@@ -15,13 +15,19 @@ export async function GET(request: NextRequest) {
     if (!isConfigValid) {
       console.error('❌ Configuração do Asaas inválida');
       return NextResponse.json(
-        { error: 'Configuração do Asaas não encontrada' },
+        { 
+          success: false,
+          error: 'Configuração do Asaas não encontrada',
+          details: 'Verifique se ASAAS_API_KEY e ASAAS_WALLET_ID estão configuradas'
+        },
         { status: 400 }
       );
     }
 
     const { searchParams } = new URL(request.url);
     const action = searchParams.get('action');
+    
+    console.log('📋 Ação solicitada:', action);
 
     switch (action) {
       case 'test':
@@ -48,11 +54,22 @@ export async function GET(request: NextRequest) {
           );
         }
 
-        const metrics = await asaasService.getMetrics(startDate, endDate);
-        return NextResponse.json({
-          success: true,
-          data: metrics
-        });
+        try {
+          const metrics = await asaasService.getMetrics(startDate, endDate);
+          return NextResponse.json({
+            success: true,
+            data: metrics
+          });
+        } catch (error: any) {
+          console.error('Erro ao buscar métricas do Asaas:', error);
+          return NextResponse.json(
+            { 
+              error: 'Erro ao buscar métricas do Asaas',
+              details: error.message || 'Erro desconhecido'
+            },
+            { status: 500 }
+          );
+        }
 
       case 'financial-summary':
         // Buscar resumo financeiro por período
@@ -85,11 +102,22 @@ export async function GET(request: NextRequest) {
           );
         }
 
-        const payments = await asaasService.getPayments(paymentsStartDate, paymentsEndDate, status || undefined);
-        return NextResponse.json({
-          success: true,
-          data: payments
-        });
+        try {
+          const payments = await asaasService.getPayments(paymentsStartDate, paymentsEndDate, status || undefined);
+          return NextResponse.json({
+            success: true,
+            data: payments
+          });
+        } catch (error: any) {
+          console.error('Erro ao buscar pagamentos do Asaas:', error);
+          return NextResponse.json(
+            { 
+              error: 'Erro ao buscar pagamentos do Asaas',
+              details: error.message || 'Erro desconhecido'
+            },
+            { status: 500 }
+          );
+        }
 
       case 'subscriptions':
         // Buscar assinaturas por período

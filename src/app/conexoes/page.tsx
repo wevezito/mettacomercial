@@ -72,32 +72,34 @@ export default function ConexoesPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Conexões e Integrações</h1>
-          <p className="text-gray-600 mt-2">
+          <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Conexões e Integrações</h1>
+          <p className="text-sm sm:text-base text-muted-foreground mt-1 sm:mt-2">
             Gerencie todas as integrações do sistema e monitore o status das conexões
           </p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-col sm:flex-row gap-3">
           <Button
             onClick={testAllConnections}
             disabled={isRefreshing}
             variant="outline"
-            className="flex items-center gap-2"
+            className="flex items-center justify-center gap-2 w-full sm:w-auto"
           >
             <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-            Testar Todas
+            <span className="hidden sm:inline">Testar Todas</span>
+            <span className="sm:hidden">Testar</span>
           </Button>
           <Button
             onClick={syncAllData}
             disabled={isRefreshing}
-            className="flex items-center gap-2"
+            className="flex items-center justify-center gap-2 w-full sm:w-auto"
           >
             <Settings className="h-4 w-4" />
-            Sincronizar Dados
+            <span className="hidden sm:inline">Sincronizar Dados</span>
+            <span className="sm:hidden">Sincronizar</span>
           </Button>
         </div>
       </div>
@@ -111,7 +113,7 @@ export default function ConexoesPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="flex items-center gap-3 p-3 rounded-lg border">
               <div className="flex items-center gap-2">
                 {asaasConnected ? (
@@ -152,16 +154,16 @@ export default function ConexoesPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-              <p className="text-sm text-gray-600 mb-1">
+              <p className="text-sm text-muted-foreground mb-1">
                 Sistema de pagamentos e faturamento
               </p>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-muted-foreground/70">
                 Gerencia pagamentos, assinaturas e métricas financeiras
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <Button
                 onClick={testAsaasConnection}
                 disabled={asaasLoading}
@@ -208,16 +210,16 @@ export default function ConexoesPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-              <p className="text-sm text-gray-600 mb-1">
+              <p className="text-sm text-muted-foreground mb-1">
                 Anúncios e campanhas do Facebook/Instagram
               </p>
-              <p className="text-xs text-gray-500">
+              <p className="text-xs text-muted-foreground/70">
                 Monitora performance de campanhas e métricas de anúncios
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <Button
                 onClick={testMetaAdsConnection}
                 disabled={metaAdsLoading}
@@ -265,38 +267,38 @@ export default function ConexoesPage() {
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
-            <div className="flex items-center justify-between p-3 rounded-lg border">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 rounded-lg border">
               <div>
-                <p className="font-medium">Webhook Asaas</p>
-                <p className="text-sm text-gray-600">
+                <p className="font-medium text-foreground">Webhook Asaas</p>
+                <p className="text-sm text-muted-foreground">
                   Configurar notificações em tempo real
                 </p>
               </div>
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" className="w-full sm:w-auto">
                 Configurar
               </Button>
             </div>
             
-            <div className="flex items-center justify-between p-3 rounded-lg border">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 rounded-lg border">
               <div>
-                <p className="font-medium">Sincronização Automática</p>
-                <p className="text-sm text-gray-600">
+                <p className="font-medium text-foreground">Sincronização Automática</p>
+                <p className="text-sm text-muted-foreground">
                   Configurar intervalos de sincronização
                 </p>
               </div>
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" className="w-full sm:w-auto">
                 Configurar
               </Button>
             </div>
             
-            <div className="flex items-center justify-between p-3 rounded-lg border">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 rounded-lg border">
               <div>
-                <p className="font-medium">Logs de Integração</p>
-                <p className="text-sm text-gray-600">
+                <p className="font-medium text-foreground">Logs de Integração</p>
+                <p className="text-sm text-muted-foreground">
                   Visualizar histórico de sincronizações
                 </p>
               </div>
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" className="w-full sm:w-auto">
                 Visualizar
               </Button>
             </div>

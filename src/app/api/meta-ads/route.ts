@@ -1,13 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { metaAdsService } from '@/lib/services/meta-ads-service';
+import { MetaAdsService } from '@/lib/services/meta-ads-service';
 import { validateMetaAdsConfig } from '@/lib/meta-ads-config';
+
+// Criar instância do serviço (será recriada a cada request para pegar AD_ACCOUNT_ID atualizado)
+function getMetaAdsService() {
+  return new MetaAdsService();
+}
 
 export async function GET(request: NextRequest) {
   try {
+    console.log('🔍 API Meta Ads - Verificando configuração...');
+    
     // Validar configuração
     if (!validateMetaAdsConfig()) {
+      console.error('❌ Configuração do Meta Ads inválida');
       return NextResponse.json(
-        { error: 'Configuração do Meta Ads não encontrada' },
+        { 
+          success: false,
+          error: 'Configuração do Meta Ads não encontrada',
+          details: 'Verifique se ACCESS_TOKEN e AD_ACCOUNT_ID estão configurados'
+        },
         { status: 500 }
       );
     }
@@ -17,6 +29,9 @@ export async function GET(request: NextRequest) {
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
     const campaignId = searchParams.get('campaignId');
+    
+    console.log('📋 Ação solicitada:', action);
+    console.log('📅 Período:', { startDate, endDate });
 
     switch (action) {
       case 'account-metrics':
@@ -28,15 +43,34 @@ export async function GET(request: NextRequest) {
         }
 
         try {
+          console.log('📊 API Route - Buscando métricas do Meta Ads...', { startDate, endDate });
+          
           // Buscar métricas da CONTA INTEIRA
-          const accountMetrics = await metaAdsService.getAccountMetrics(
+          const accountMetrics = await getMetaAdsService().getAccountMetrics(
             startDate,
             endDate
           );
 
+          console.log('✅ API Route - Métricas recebidas:', {
+            quantidade: Array.isArray(accountMetrics) ? accountMetrics.length : 'não é array',
+            dados: accountMetrics
+          });
+
+          // Calcular totais para debug
+          if (Array.isArray(accountMetrics) && accountMetrics.length > 0) {
+            const totalSpend = accountMetrics.reduce((sum, m) => sum + (m.spend || 0), 0);
+            const totalLeads = accountMetrics.reduce((sum, m) => sum + (m.leads || 0), 0);
+            console.log('💰 API Route - Total Spend:', totalSpend);
+            console.log('👥 API Route - Total Leads:', totalLeads);
+          } else {
+            console.warn('⚠️ API Route - Nenhuma métrica retornada ou array vazio');
+          }
+
           return NextResponse.json({ success: true, data: accountMetrics });
-        } catch (error) {
-          console.error('Erro ao buscar métricas da conta:', error);
+        } catch (error: any) {
+          console.error('❌ API Route - Erro ao buscar métricas da conta:', error);
+          console.error('❌ Stack:', error?.stack);
+          console.error('❌ Mensagem:', error?.message);
           
           if (error instanceof Error && error.message.includes('Invalid OAuth access token')) {
             return NextResponse.json(
@@ -50,6 +84,7 @@ export async function GET(request: NextRequest) {
           
           return NextResponse.json(
             { 
+              success: false,
               error: 'Erro ao buscar dados do Meta Ads',
               details: error instanceof Error ? error.message : 'Erro desconhecido'
             },
@@ -66,7 +101,7 @@ export async function GET(request: NextRequest) {
         }
 
         try {
-          const metrics = await metaAdsService.getCampaignMetrics(
+          const metrics = await getMetaAdsService().getCampaignMetrics(
             startDate,
             endDate,
             campaignId || undefined
@@ -96,15 +131,26 @@ export async function GET(request: NextRequest) {
           );
         }
         
-        const campaigns = await metaAdsService.getCampaigns(campaignStartDate, campaignEndDate);
-        return NextResponse.json({
-          success: true,
-          data: campaigns
-        });
+        try {
+          const campaigns = await getMetaAdsService().getCampaigns(campaignStartDate, campaignEndDate);
+          return NextResponse.json({
+            success: true,
+            data: campaigns
+          });
+        } catch (error) {
+          console.error('Erro ao buscar campanhas:', error);
+          return NextResponse.json(
+            { 
+              error: 'Erro ao buscar campanhas',
+              details: error instanceof Error ? error.message : 'Erro desconhecido'
+            },
+            { status: 500 }
+          );
+        }
 
       case 'realtime':
         try {
-          const realtimeMetrics = await metaAdsService.getRealTimeMetrics();
+          const realtimeMetrics = await getMetaAdsService().getRealTimeMetrics();
           return NextResponse.json({ success: true, data: realtimeMetrics });
         } catch (error) {
           console.error('Erro ao buscar métricas em tempo real:', error);
@@ -127,7 +173,7 @@ export async function GET(request: NextRequest) {
 
         try {
           // Buscar resumo completo da conta
-          const accountSummary = await metaAdsService.getAccountSummary(
+          const accountSummary = await getMetaAdsService().getAccountSummary(
             startDate,
             endDate
           );
@@ -146,20 +192,31 @@ export async function GET(request: NextRequest) {
 
       case 'test':
         try {
+          console.log('🧪 API Meta Ads - Iniciando teste de conexão...');
+          const metaAdsService = getMetaAdsService();
+          console.log('✅ Serviço Meta Ads criado');
+          
           const isConnected = await metaAdsService.testConnection();
+          console.log('📊 Resultado do teste:', isConnected);
+          
           return NextResponse.json({ 
             success: true, 
             connected: isConnected,
             message: isConnected ? 'Conexão bem-sucedida' : 'Falha na conexão'
           });
-        } catch (error) {
-          console.error('Erro ao testar conexão:', error);
+        } catch (error: any) {
+          console.error('❌ Erro ao testar conexão na API:');
+          console.error('❌ Tipo:', error?.constructor?.name || typeof error);
+          console.error('❌ Mensagem:', error?.message || 'Sem mensagem');
+          console.error('❌ Stack:', error?.stack);
+          console.error('❌ Detalhes completos:', JSON.stringify(error, Object.getOwnPropertyNames(error), 2));
+          
           return NextResponse.json(
             { 
               success: false,
               connected: false,
-              error: 'Erro ao testar conexão',
-              details: error instanceof Error ? error.message : 'Erro desconhecido'
+              error: error?.message || 'Erro ao testar conexão',
+              details: error?.response?.data || error?.data || 'Sem detalhes adicionais'
             },
             { status: 500 }
           );
@@ -196,8 +253,8 @@ export async function POST(request: NextRequest) {
         const startDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
         
         const [accountMetrics, campaigns] = await Promise.all([
-          metaAdsService.getAccountMetrics(startDate, endDate),
-          metaAdsService.getCampaigns(startDate, endDate)
+          getMetaAdsService().getAccountMetrics(startDate, endDate),
+          getMetaAdsService().getCampaigns(startDate, endDate)
         ]);
         
         return NextResponse.json({
@@ -217,7 +274,7 @@ export async function POST(request: NextRequest) {
           );
         }
         
-        const accountSummary = await metaAdsService.getAccountSummary(
+        const accountSummary = await getMetaAdsService().getAccountSummary(
           data.startDate,
           data.endDate
         );

@@ -4,30 +4,72 @@ import { META_ADS_CONFIG, MetaAdsMetrics, MetaAdsCampaign } from '../meta-ads-co
 class MetaAdsService {
   private baseURL: string;
   private accessToken: string;
-  private adAccountId: string;
+  private get adAccountId() {
+    // Buscar do banco de dados sempre que acessado
+    try {
+      // Importação dinâmica para evitar problemas de SSR
+      if (typeof window === 'undefined') {
+        // Server-side: usar import dinâmico
+        const db = require('../db').default;
+        const setting = db.prepare('SELECT value FROM settings WHERE key = ?').get('meta_ads_account_id') as { value: string } | undefined;
+        return setting?.value || META_ADS_CONFIG.AD_ACCOUNT_ID;
+      }
+      // Client-side: retornar valor padrão
+      return META_ADS_CONFIG.AD_ACCOUNT_ID;
+    } catch (error) {
+      return META_ADS_CONFIG.AD_ACCOUNT_ID;
+    }
+  }
 
   constructor() {
     this.baseURL = META_ADS_CONFIG.BASE_URL;
     this.accessToken = META_ADS_CONFIG.ACCESS_TOKEN;
-    this.adAccountId = META_ADS_CONFIG.AD_ACCOUNT_ID;
+  }
+
+  // Verificar se deve usar dados diários (para períodos menores ou iguais a 30 dias)
+  private shouldUseDailyData(startDate: string, endDate: string): boolean {
+    try {
+      const start = new Date(startDate + 'T00:00:00');
+      const end = new Date(endDate + 'T23:59:59');
+      const diffDays = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+      // Usar dados diários se o período for menor ou igual a 30 dias
+      return diffDays <= 30;
+    } catch {
+      return false;
+    }
   }
 
   // Validar datas para evitar erros na API
   private validateDates(startDate: string, endDate: string): boolean {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    const now = new Date();
-    
-    // Não permitir datas futuras
-    if (start > now || end > now) {
+    try {
+      const start = new Date(startDate + 'T00:00:00');
+      const end = new Date(endDate + 'T23:59:59');
+      const now = new Date();
+      
+      // Não permitir datas futuras (permitir até hoje)
+      if (start > now || end > now) {
+        console.warn('⚠️ Datas futuras detectadas:', { startDate, endDate, now: now.toISOString().split('T')[0] });
+        return false;
+      }
+      
+      // Data de início deve ser menor ou igual à data de fim
+      if (start > end) {
+        console.warn('⚠️ Data de início maior que data de fim:', { startDate, endDate });
+        return false;
+      }
+      
+      // Validar formato de data (YYYY-MM-DD)
+      const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+      if (!dateRegex.test(startDate) || !dateRegex.test(endDate)) {
+        console.warn('⚠️ Formato de data inválido:', { startDate, endDate });
+        return false;
+      }
+      
+      return true;
+    } catch (error) {
+      console.error('Erro ao validar datas:', error);
       return false;
     }
-    
-    // Data de início deve ser menor ou igual à data de fim (permitir mesmo dia)
-    if (start > end) {
-      return false;
-    }
-    return true;
   }
 
   // Obter métricas da conta (agregadas)
@@ -40,18 +82,25 @@ class MetaAdsService {
         throw new Error('Configuração do Meta Ads não encontrada');
       }
 
-      // Validar datas
+      // Validar datas (apenas verificar, não ajustar automaticamente)
       if (!this.validateDates(startDate, endDate)) {
-        throw new Error('Datas inválidas fornecidas');
+        console.warn('⚠️ Datas inválidas detectadas, mas usando mesmo assim:', { startDate, endDate });
+        // Não ajustar automaticamente - deixar a API do Meta Ads lidar com isso
       }
 
-      const params = {
+      // Sempre usar time_increment=1 para obter dados diários e poder filtrar corretamente
+      const params: any = {
         access_token: META_ADS_CONFIG.ACCESS_TOKEN,
+        // Incluir actions para capturar leads (formulários e WhatsApp)
         fields: 'spend,impressions,clicks,actions,date_start,date_stop',
+        level: 'account',
+        // Usar time_range para filtrar o período específico
         time_range: JSON.stringify({
           since: startDate,
           until: endDate
         }),
+        // Sempre usar time_increment=1 para obter dados diários e filtrar corretamente
+        time_increment: 1,
         limit: 100
       };
 
@@ -63,16 +112,52 @@ class MetaAdsService {
         { params }
       );
 
-      console.log('Resposta da API:', response.data);
+      console.log('✅ Resposta da API Meta Ads recebida');
+      console.log('Status:', response.status);
+      console.log('Dados:', response.data?.data?.length || 0, 'períodos encontrados');
+
+      // Verificar se há erro na resposta
+      if (response.data.error) {
+        console.error('❌ Erro na resposta da API Meta Ads:', response.data.error);
+        throw new Error(response.data.error.message || 'Erro na API do Meta Ads');
+      }
 
       // Se não há dados para o período, retornar array vazio
       if (!response.data.data || response.data.data.length === 0) {
-        console.log('Nenhum dado encontrado para o período:', startDate, 'até', endDate);
+        console.log('📊 Nenhum dado encontrado para o período:', startDate, 'até', endDate);
         return [];
       }
 
       // Processar dados para calcular métricas
-      const metrics = this.processMetricsData(response.data.data);
+      let metrics = this.processMetricsData(response.data.data);
+      
+      // Filtrar métricas que estão dentro do período solicitado
+      // (a API pode retornar dados de períodos adjacentes)
+      const startDateObj = new Date(startDate + 'T00:00:00');
+      const endDateObj = new Date(endDate + 'T23:59:59');
+      
+      metrics = metrics.filter(metric => {
+        if (!metric.date_start) return false;
+        const metricDate = new Date(metric.date_start + 'T00:00:00');
+        const isInRange = metricDate >= startDateObj && metricDate <= endDateObj;
+        if (!isInRange) {
+          console.log(`⏭️ Ignorando métrica fora do período: ${metric.date_start} (período solicitado: ${startDate} até ${endDate})`);
+        }
+        return isInRange;
+      });
+      
+      console.log(`📊 Métricas processadas: ${metrics.length} períodos (filtradas para ${startDate} até ${endDate})`);
+      if (metrics.length > 0) {
+        const totalSpend = metrics.reduce((sum, m) => sum + m.spend, 0);
+        const totalLeads = metrics.reduce((sum, m) => sum + m.leads, 0);
+        console.log(`💰 Total do período: R$ ${totalSpend.toFixed(2)} investido, ${totalLeads} leads gerados`);
+        metrics.forEach((metric, index) => {
+          console.log(`  Dia ${index + 1} (${metric.date_start}): R$ ${metric.spend.toFixed(2)} investido, ${metric.leads} leads gerados`);
+        });
+      } else {
+        console.log(`⚠️ Nenhuma métrica encontrada para o período ${startDate} até ${endDate}`);
+      }
+      
       return metrics;
     });
   }
@@ -342,27 +427,30 @@ class MetaAdsService {
   }
 
   // Processar dados brutos da API
-  private processMetricsData(rawData: { actions?: { action_type: string; value: number }[]; [key: string]: any }[]): MetaAdsMetrics[] {
+  private processMetricsData(rawData: { actions?: { action_type: string; value: number | string }[]; [key: string]: any }[]): MetaAdsMetrics[] {
+    if (!rawData || !Array.isArray(rawData)) {
+      return [];
+    }
+    
     return rawData.map(item => {
-      // Extrair ações (leads) dos dados
+      // Extrair ações (leads) dos dados - incluir formulários e WhatsApp
       const actions = item.actions || [];
-      const leads = actions.find((action: { action_type: string; value: number }) => 
-        action.action_type === 'lead' || 
-        action.action_type === 'offsite_conversion' ||
-        action.action_type === 'purchase' ||
-        action.action_type === 'complete_registration'
-      )?.value || 0;
+      const leads = this.extractLeadsFromActions(actions);
+
+      const spend = parseFloat(item.spend) || 0;
+      const clicks = parseInt(item.clicks) || 0;
+      const impressions = parseInt(item.impressions) || 0;
 
       return {
-        spend: parseFloat(item.spend) || 0,
-        impressions: parseInt(item.impressions) || 0,
-        clicks: parseInt(item.clicks) || 0,
-        leads: leads || 0,
-        cpc: item.clicks > 0 ? parseFloat(item.spend) / parseInt(item.clicks) : 0,
-        cpm: item.impressions > 0 ? (parseFloat(item.spend) / parseInt(item.impressions)) * 1000 : 0,
-        ctr: item.impressions > 0 ? (parseInt(item.clicks) / parseInt(item.impressions)) * 100 : 0,
-        date_start: item.date_start,
-        date_stop: item.date_stop
+        spend,
+        impressions,
+        clicks,
+        leads,
+        cpc: clicks > 0 ? spend / clicks : 0,
+        cpm: impressions > 0 ? (spend / impressions) * 1000 : 0,
+        ctr: impressions > 0 ? (clicks / impressions) * 100 : 0,
+        date_start: item.date_start || '',
+        date_stop: item.date_stop || ''
       };
     });
   }
@@ -399,16 +487,30 @@ class MetaAdsService {
     });
   }
 
-  // Extrair leads das ações (mais tipos de conversão)
-  private extractLeadsFromActions(actions: { action_type: string; value: number }[]): number {
+  // Extrair leads das ações (incluindo formulários e WhatsApp)
+  private extractLeadsFromActions(actions: { action_type: string; value: number | string }[]): number {
+    if (!actions || !Array.isArray(actions)) {
+      return 0;
+    }
+    
+    // Leads podem vir de:
+    // - 'lead' = formulário de lead
+    // - 'message_conversations_started' ou 'messaging_conversation_started' = conversa iniciada (WhatsApp)
+    // - 'offsite_conversion' = conversões offline
+    // - 'complete_registration' = registro completo
     const leadActions = actions.filter(action => 
       action.action_type === 'lead' || 
+      action.action_type === 'message_conversations_started' ||
+      action.action_type === 'messaging_conversation_started' ||
       action.action_type === 'offsite_conversion' ||
-      action.action_type === 'purchase' ||
       action.action_type === 'complete_registration'
     );
     
-    return leadActions.reduce((sum, action) => sum + (action.value || 0), 0);
+    // Garantir que os valores sejam números, não strings (evitar concatenação)
+    return leadActions.reduce((sum, action) => {
+      const value = typeof action.value === 'string' ? parseFloat(action.value) || 0 : (action.value || 0);
+      return sum + value;
+    }, 0);
   }
 
   // Agregar métricas de múltiplos dias
@@ -439,12 +541,17 @@ class MetaAdsService {
   // Testar conexão com a API (método simples)
   async testConnection(): Promise<boolean> {
     try {
+      console.log('🔍 MetaAdsService.testConnection - Iniciando...');
+      console.log('🔍 Access Token presente:', !!this.accessToken);
+      console.log('🔍 AD Account ID presente:', !!this.adAccountId);
+      console.log('🔍 AD Account ID valor:', this.adAccountId);
+      console.log('🔍 Base URL:', this.baseURL);
+      console.log('🔍 API Version:', META_ADS_CONFIG.API_VERSION);
+      
       if (!this.accessToken || !this.adAccountId) {
-        console.log('Configuração incompleta:', { 
-          hasToken: !!this.accessToken, 
-          hasAccountId: !!this.adAccountId 
-        });
-        return false;
+        const errorMsg = `Configuração incompleta: Token=${!!this.accessToken}, AccountID=${!!this.adAccountId}, AccountIDValue=${this.adAccountId}`;
+        console.error('❌', errorMsg);
+        throw new Error(errorMsg);
       }
 
       const params = {
@@ -452,33 +559,87 @@ class MetaAdsService {
         fields: 'id,name,account_status'
       };
 
-      console.log('Testando conexão com Meta Ads...');
-      console.log('URL:', `${this.baseURL}/${META_ADS_CONFIG.API_VERSION}/${this.adAccountId}`);
-      console.log('Token:', `${this.accessToken.substring(0, 10)}...`);
+      const url = `${this.baseURL}/${META_ADS_CONFIG.API_VERSION}/${this.adAccountId}`;
+      console.log('🌐 Testando conexão com Meta Ads...');
+      console.log('📡 URL completa:', url);
+      console.log('🔑 Token (primeiros 15 chars):', this.accessToken.substring(0, 15) + '...');
+      console.log('📋 Parâmetros (sem token):', { fields: params.fields });
 
-      const response = await axios.get(
-        `${this.baseURL}/${META_ADS_CONFIG.API_VERSION}/${this.adAccountId}`,
-        { params }
-      );
+      const response = await axios.get(url, { params });
+
+      console.log('✅ Resposta HTTP recebida:', {
+        status: response.status,
+        statusText: response.statusText,
+        hasData: !!response.data
+      });
+      console.log('📊 Dados da resposta:', JSON.stringify(response.data, null, 2));
 
       if (response.data && response.data.account_status === 1) {
-        console.log('✅ Conexão bem-sucedida!');
-        console.log('Resposta:', response.data);
+        console.log('✅✅✅ Conexão bem-sucedida!');
+        console.log('📊 Dados da conta:', response.data);
         return true;
       } else {
-        console.log('❌ Status da conta inválido:', response.data);
-        return false;
+        const errorMsg = `Status da conta inválido. Status recebido: ${response.data?.account_status || 'N/A'}. Dados: ${JSON.stringify(response.data)}`;
+        console.error('❌', errorMsg);
+        throw new Error(errorMsg);
       }
 
-    } catch (error) {
-      console.log('❌ Erro ao testar conexão com Meta Ads:');
+    } catch (error: any) {
+      console.error('❌❌❌ Erro ao testar conexão com Meta Ads:');
+      console.error('❌ Tipo do erro:', error?.constructor?.name || typeof error);
+      console.error('❌ Mensagem:', error?.message || 'Sem mensagem');
+      console.error('❌ Stack:', error?.stack);
+      
       if (axios.isAxiosError(error)) {
-        console.log('Status:', error.response?.status);
-        console.log('Erro:', error.response?.data);
-        console.log('URL tentada:', error.config?.url);
-        console.log('Parâmetros:', error.config?.params);
+        console.error('❌ É um erro Axios');
+        console.error('❌ Status HTTP:', error.response?.status);
+        console.error('❌ Status Text:', error.response?.statusText);
+        console.error('❌ Dados do erro:', JSON.stringify(error.response?.data, null, 2));
+        console.error('❌ URL tentada:', error.config?.url);
+        console.error('❌ Método:', error.config?.method);
+        console.error('❌ Headers:', JSON.stringify(error.config?.headers, null, 2));
+        
+        // Se for erro de autenticação, logar especificamente
+        if (error.response?.status === 401 || error.response?.status === 403) {
+          const errorMsg = '🔐 Erro de autenticação: Token do Meta Ads inválido ou expirado';
+          console.error(errorMsg);
+          throw new Error(errorMsg);
+        }
+        
+        // Se for erro 400, pode ser Account ID inválido ou problema de permissões
+        if (error.response?.status === 400) {
+          const apiError = error.response?.data?.error || error.response?.data;
+          let errorMsg = '';
+          
+          // Extrair mensagem de erro mais específica
+          if (apiError?.error?.message) {
+            errorMsg = apiError.error.message;
+          } else if (apiError?.error?.error_user_msg) {
+            errorMsg = apiError.error.error_user_msg;
+          } else if (apiError?.message) {
+            errorMsg = apiError.message;
+          } else {
+            errorMsg = `Erro na requisição: ${JSON.stringify(apiError)}`;
+          }
+          
+          // Adicionar contexto sobre Account ID
+          const fullErrorMsg = `Erro da API Meta Ads: ${errorMsg}\n\nAccount ID usado: ${this.adAccountId}\n\nPossíveis causas:\n- O token não tem acesso a esta conta\n- A conta está inativa ou desativada\n- O Account ID está incorreto\n- Falta de permissões no token (ads_read, ads_management)`;
+          
+          console.error('🔐', fullErrorMsg);
+          throw new Error(fullErrorMsg);
+        }
+        
+        // Erro genérico da API
+        const apiError = error.response?.data?.error?.message || 
+                        error.response?.data?.error?.error_user_msg ||
+                        error.response?.data?.error ||
+                        error.response?.data?.message || 
+                        'Erro desconhecido da API';
+        throw new Error(`Erro da API Meta Ads (${error.response?.status}): ${apiError}`);
       }
-      return false;
+      
+      // Re-throw o erro para ser capturado pela API route
+      throw error;
     }
   }
 
@@ -522,4 +683,5 @@ class MetaAdsService {
   }
 }
 
-export const metaAdsService = new MetaAdsService();
+// Exportar a classe para permitir criar novas instâncias
+export { MetaAdsService };

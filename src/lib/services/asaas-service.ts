@@ -116,12 +116,29 @@ export class AsaasService {
       let filteredPayments = response.data.data || [];
       
       if (startDate && endDate) {
-        const start = new Date(startDate);
-        const end = new Date(endDate);
+        const start = new Date(startDate + 'T00:00:00');
+        const end = new Date(endDate + 'T23:59:59');
+        
+        // Validar que não estamos no futuro
+        const today = new Date();
+        if (end > today) {
+          end.setTime(today.getTime());
+          console.warn('⚠️ Data final ajustada para hoje:', end.toISOString().split('T')[0]);
+        }
         
         filteredPayments = filteredPayments.filter((payment: any) => {
-          const paymentDate = new Date(payment.dueDate || payment.dateCreated || payment.createdDate);
-          return paymentDate >= start && paymentDate <= end;
+          try {
+            const paymentDateStr = payment.dueDate || payment.dateCreated || payment.createdDate || payment.date;
+            if (!paymentDateStr) return false;
+            
+            const paymentDate = new Date(paymentDateStr);
+            if (isNaN(paymentDate.getTime())) return false;
+            
+            return paymentDate >= start && paymentDate <= end;
+          } catch (err) {
+            console.warn('⚠️ Erro ao filtrar pagamento por data:', err);
+            return false;
+          }
         });
         
         console.log(`🔍 Pagamentos filtrados por data: ${filteredPayments.length} de ${response.data.data?.length || 0}`);
@@ -129,7 +146,23 @@ export class AsaasService {
       
       return filteredPayments;
     } catch (error: any) {
-      console.error('Erro ao obter pagamentos do Asaas:', error.response?.data || error.message);
+      console.error('❌ Erro ao obter pagamentos do Asaas:');
+      console.error('Status:', error.response?.status);
+      console.error('Status Text:', error.response?.statusText);
+      console.error('Data:', error.response?.data);
+      console.error('Message:', error.message);
+      
+      // Se for erro de autenticação, retornar erro mais específico
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        throw new Error('Erro de autenticação: API Key do Asaas inválida ou expirada');
+      }
+      
+      // Se for erro 404, pode ser que não há pagamentos
+      if (error.response?.status === 404) {
+        console.log('⚠️ Nenhum pagamento encontrado (404)');
+        return [];
+      }
+      
       throw error;
     }
   }
@@ -260,7 +293,17 @@ export class AsaasService {
       };
 
     } catch (error: any) {
-      console.error('Erro ao obter métricas do Asaas:', error.response?.data || error.message);
+      console.error('❌ Erro ao obter métricas do Asaas:');
+      console.error('Status:', error.response?.status);
+      console.error('Status Text:', error.response?.statusText);
+      console.error('Data:', error.response?.data);
+      console.error('Message:', error.message);
+      
+      // Se for erro de autenticação, retornar erro mais específico
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        throw new Error('Erro de autenticação: API Key do Asaas inválida ou expirada');
+      }
+      
       throw error;
     }
   }

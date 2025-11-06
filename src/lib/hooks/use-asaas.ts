@@ -50,13 +50,31 @@ export function useAsaas(): UseAsaasReturn {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || `Erro ${response.status}: ${response.statusText}`);
+        let errorData;
+        try {
+          errorData = await response.json();
+        } catch (parseError) {
+          // Se não conseguir parsear o JSON, usar a resposta como texto
+          const text = await response.text();
+          throw new Error(`Erro ${response.status}: ${response.statusText}. ${text}`);
+        }
+        
+        const errorMessage = errorData.error || errorData.details || `Erro ${response.status}: ${response.statusText}`;
+        throw new Error(errorMessage);
       }
 
-      return await response.json();
+      const data = await response.json();
+      
+      // Verificar se a resposta tem a estrutura esperada
+      if (!data || (data.success === false && data.error)) {
+        throw new Error(data.error || 'Erro desconhecido na resposta da API');
+      }
+      
+      return data;
     } catch (error: any) {
-      console.error('Erro na requisição para API do Asaas:', error);
+      console.error('❌ Erro na requisição para API do Asaas:', error);
+      console.error('Endpoint:', endpoint);
+      console.error('Detalhes:', error.message);
       throw error;
     }
   }, []);
@@ -119,15 +137,43 @@ export function useAsaas(): UseAsaasReturn {
   // Buscar vendas diárias do mês com dados reais do Asaas
   const fetchDailySales = useCallback(async (year: number, month: number): Promise<DailySalesData[]> => {
     try {
-      const startDate = new Date(year, month - 1, 1).toISOString().split('T')[0];
-      const endDate = new Date(year, month, 0).toISOString().split('T')[0]; // Último dia do mês
+      // Validar que não estamos no futuro
+      const today = new Date();
+      const todayYear = today.getFullYear();
+      const todayMonth = today.getMonth() + 1;
       
-      console.log(`🔍 Buscando dados reais do Asaas para ${year}-${month} (${startDate} até ${endDate})`);
+      if (year > todayYear || (year === todayYear && month > todayMonth)) {
+        console.warn(`⚠️ Tentativa de buscar dados de mês futuro: ${year}-${month}. Usando mês atual: ${todayYear}-${todayMonth}`);
+        year = todayYear;
+        month = todayMonth;
+      }
+      
+      // Garantir que o mês está no range válido (1-12)
+      if (month < 1 || month > 12) {
+        console.error(`❌ Mês inválido: ${month}. Usando mês atual.`);
+        month = todayMonth;
+        year = todayYear;
+      }
+      
+      // Calcular datas corretamente
+      const startDate = new Date(year, month - 1, 1);
+      const endDate = new Date(year, month, 0); // Último dia do mês anterior (que é o último dia do mês atual)
+      
+      // Garantir que não ultrapassamos hoje
+      const todayDate = new Date();
+      if (endDate > todayDate) {
+        endDate.setTime(todayDate.getTime());
+      }
+      
+      const startDateStr = startDate.toISOString().split('T')[0];
+      const endDateStr = endDate.toISOString().split('T')[0];
+      
+      console.log(`🔍 Buscando dados reais do Asaas para ${year}-${month} (${startDateStr} até ${endDateStr})`);
       
       // Buscar dados detalhados do Asaas para o mês
-      const data = await apiRequest(`?action=payments&startDate=${startDate}&endDate=${endDate}`);
+      const data = await apiRequest(`?action=payments&startDate=${startDateStr}&endDate=${endDateStr}`);
       
-      if (!data.data || !Array.isArray(data.data) || data.data.length === 0) {
+      if (!data || !data.data || !Array.isArray(data.data) || data.data.length === 0) {
         console.log('📊 Nenhum pagamento encontrado no Asaas para este período');
         // Retornar array vazio em vez de dados de exemplo
         return [];
@@ -139,22 +185,35 @@ export function useAsaas(): UseAsaasReturn {
       const dailyData = new Map<string, number>();
       
       data.data.forEach((payment: any) => {
-        const date = payment.date || payment.createdDate || payment.dueDate;
-        const dateStr = new Date(date).toISOString().split('T')[0];
-        const amount = payment.value || payment.amount || 0;
-        
-        if (!dailyData.has(dateStr)) {
-          dailyData.set(dateStr, 0);
+        try {
+          const date = payment.dueDate || payment.dateCreated || payment.createdDate || payment.date;
+          if (!date) return;
+          
+          const dateObj = new Date(date);
+          if (isNaN(dateObj.getTime())) return;
+          
+          const dateStr = dateObj.toISOString().split('T')[0];
+          const amount = parseFloat(payment.value || payment.amount || 0);
+          
+          if (isNaN(amount)) return;
+          
+          if (!dailyData.has(dateStr)) {
+            dailyData.set(dateStr, 0);
+          }
+          
+          dailyData.set(dateStr, dailyData.get(dateStr)! + amount);
+        } catch (err) {
+          console.warn('⚠️ Erro ao processar pagamento:', err);
         }
-        
-        dailyData.set(dateStr, dailyData.get(dateStr)! + amount);
       });
 
       // Converter para o formato esperado pelo gráfico
       const result: DailySalesData[] = [];
       const daysInMonth = new Date(year, month, 0).getDate();
+      const todayDay = todayDate.getDate();
+      const maxDay = year === todayYear && month === todayMonth ? todayDay : daysInMonth;
       
-      for (let day = 1; day <= daysInMonth; day++) {
+      for (let day = 1; day <= maxDay; day++) {
         const date = new Date(year, month - 1, day);
         const dateStr = date.toISOString().split('T')[0];
         const totalSales = dailyData.get(dateStr) || 0;
@@ -169,6 +228,7 @@ export function useAsaas(): UseAsaasReturn {
       return result;
     } catch (error: any) {
       console.error('❌ Erro ao buscar vendas diárias:', error);
+      console.error('Detalhes:', error.message);
       // Retornar array vazio em caso de erro
       return [];
     }
